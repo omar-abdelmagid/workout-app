@@ -30,6 +30,50 @@ async function request(key,method='GET',payload){
   return data;
  }finally{clearTimeout(timeout)}
 }
+const PUSH_FLAG='workout_server_push_v1';
+function vapidBytes(value){
+ const padded=value.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-value.length%4)%4);
+ const raw=atob(padded),out=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+ return out;
+}
+async function enablePushReminders(){
+ if(!deviceKey||!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return false;
+ try{
+  if(Notification.permission==='default'){
+   const permission=await Notification.requestPermission();
+   if(permission!=='granted')return false;
+  }else if(Notification.permission!=='granted')return false;
+  const registration=await navigator.serviceWorker.ready;
+  let subscription=await registration.pushManager.getSubscription();
+  if(!subscription){
+   const config=await request(deviceKey);
+   if(!config.pushPublicKey)throw Error('Push configuration is unavailable');
+   subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vapidBytes(config.pushPublicKey)});
+  }
+  const json=subscription.toJSON();
+  if(!json.keys?.p256dh||!json.keys?.auth)throw Error('Push subscription keys are unavailable');
+  await request(deviceKey,'POST',{sessions:[],pushSubscription:{endpoint:subscription.endpoint,keys:json.keys}});
+  localStorage.setItem(PUSH_FLAG,'1');
+  return true;
+ }catch(error){
+  console.warn('Unable to enable server workout reminders',error);
+  localStorage.removeItem(PUSH_FLAG);
+  return false;
+ }
+}
+async function disablePushReminders(key=deviceKey){
+ try{
+  if(!('serviceWorker' in navigator))return;
+  const registration=await navigator.serviceWorker.ready;
+  const subscription=await registration.pushManager.getSubscription();
+  if(subscription&&key){
+   try{await request(key,'POST',{sessions:[],removePushEndpoint:subscription.endpoint})}catch{}
+   try{await subscription.unsubscribe()}catch{}
+  }
+ }finally{localStorage.removeItem(PUSH_FLAG)}
+}
+window.WorkoutCloud={enablePushReminders,disablePushReminders,hasServerPush:()=>localStorage.getItem(PUSH_FLAG)==='1'};
 async function connect(input){
  if(connecting)return;
  const key=input.trim();if(!/^wk_[A-Za-z0-9_-]{40,64}$/.test(key)){message('Paste the full private device key.',true);return}
@@ -47,6 +91,7 @@ async function connect(input){
 $('homeConnect').onclick=()=>connect($('homeDeviceKey').value);
 $('syncConnect').onclick=()=>connect($('syncDeviceKey').value);
 $('syncLogout').onclick=()=>{
+ const key=deviceKey;disablePushReminders(key);
  localStorage.removeItem(KEY_STORE);deviceKey='';message('Device disconnected. Workouts remain saved locally.');update();
 };
 function reconcileRemoteState(remote,local){
@@ -134,5 +179,5 @@ window.addEventListener('workout-session-delete-pending',()=>{
 window.addEventListener('workout-cloud-merged',update);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&deviceKey)schedule()});
 update();
-if(deviceKey)schedule();else message('Local only · connect device once for automatic backup');
+if(deviceKey){schedule();if(Notification.permission==='granted')enablePushReminders();}else message('Local only · connect device once for automatic backup');
 })();

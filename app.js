@@ -267,7 +267,7 @@ function startWorkout(){
 $('workoutSuccess').hidden=true;
 const p=program(),idx=(state.next[p.id]||0)%p.days.length,d=p.days[idx];
 state.active={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),programId:p.id,programVersion:p.version||1,programName:p.name,dayIndex:idx,dayName:d.name,warmup:d.warmup,startedAt:now(),exercises:[...warmupExercises(d).map((e,i)=>exerciseSeed(e,i,'warmup')),...d.ex.map((e,i)=>exerciseSeed(e,i+warmupExercises(d).length,'main'))]};
-save();render();showSection('active');requestWorkoutNotifications();scheduleWorkoutReminder();
+save();render();showSection('active');window.WorkoutCloud?.enablePushReminders?.();scheduleWorkoutReminder();
 }
 $('exercises').onchange=e=>{
 const el=e.target,i=Number(el.dataset.index),s=state.active;if(!s||!Number.isInteger(i)||!s.exercises[i])return;
@@ -298,6 +298,7 @@ async function requestWorkoutNotifications(){
 }
 function sendWorkoutReminder(){
  const s=state.active;if(!s)return;
+ try{if(localStorage.getItem('workout_server_push_v1')==='1')return;}catch{}
  const start=Date.parse(s.startedAt);
  if(!Number.isFinite(start)||Date.now()-start<WORKOUT_REMINDER_MS)return;
  const key=workoutReminderKey(s.id);
