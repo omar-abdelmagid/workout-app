@@ -146,3 +146,9 @@ header.mainHeader { padding: 18px 0 4px; }
 .exercisePreviewLabel { flex:1; min-width:0; }
 .exercisePreviewLabel strong { display:block; font-size:16px; line-height:1.35; }
 .exercisePreviewLabel small { display:block; }
+
+
+/* Historical weight context for active workout exercises. */
+.exerciseHistory{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 2px}
+.exerciseHistory span{display:inline-flex;align-items:center;gap:4px;padding:7px 10px;border-radius:10px;background:#f3f3f6;color:#696970;font-size:12px}
+.exerciseHistory strong{color:#171717;font-size:12px}

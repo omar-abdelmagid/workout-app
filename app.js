@@ -20,11 +20,11 @@ try{if(localStorage.getItem(PROGRAM_CACHE))localStorage.setItem(PROGRAM_CACHE,JS
 const KEY='workout_tracker_phase1_v1';
 // Free Exercise DB exercise-photo filenames; the fallback remains visible if an image is missing.
 const PHOTO={
-'Leg Press':'Leg_Press','Single-Leg Leg Press':'Single-Leg_Press','Seated Leg Curl':'Seated_Leg_Curl','Leg Extension':'Leg_Extensions','Standing Calf Raise':'Standing_Calf_Raises','Seated Calf Raise':'Seated_Calf_Raise',
+'Leg Press':'Leg_Press','Single-Leg Leg Press':'Leg_Press','Seated Leg Curl':'Seated_Leg_Curl','Leg Extension':'Leg_Extensions','Standing Calf Raise':'Standing_Calf_Raises','Seated Calf Raise':'Seated_Calf_Raise',
 'Dumbbell Bench Press':'Dumbbell_Bench_Press','Seated Cable Row':'Seated_Cable_Rows','Incline Machine Chest Press':'Leverage_Incline_Chest_Press','Neutral-Grip Lat Pulldown':'Close-Grip_Front_Lat_Pulldown','Cable Lateral Raise':'Cable_Seated_Lateral_Raise','Cable Biceps Curl':'Cable_Hammer_Curls_-_Rope_Attachment','Triceps Pressdown':'Triceps_Pushdown',
 'Seated Hip Abduction':'Thigh_Abductor','Seated Hip Adduction':'Thigh_Adductor','Hip Thrust Machine':'Barbell_Hip_Thrust','Hip Thrust':'Barbell_Hip_Thrust','Low Step-Up':'Dumbbell_Step_Ups','Seated Hip Abduction':'Thigh_Abductor','Suitcase Carry':'Farmers_Walk',
 'Machine Chest Press':'Leverage_Chest_Press','Reverse Pec Deck':'Reverse_Machine_Flyes','Dumbbell Biceps Curl':'Dumbbell_Bicep_Curl','Cable Triceps Extension':'Cable_Rope_Overhead_Triceps_Extension','Pallof Press':'Pallof_Press',
-'Incline Machine Press':'Leverage_Incline_Chest_Press','Cable Fly':'Cable_Crossover','Hammer Curl':'Hammer_Curls','Calf Raise':'Standing_Calf_Raises','Chest-Supported Row':'Chest-Supported_Dumbbell_Row','Supported Machine Shoulder Press':'Machine_Shoulder_(Military)_Press','Face Pull':'Face_Pull','Cable Scaption':'Front_Cable_Raise',
+'Incline Machine Press':'Leverage_Incline_Chest_Press','Cable Fly':'Cable_Crossover','Hammer Curl':'Hammer_Curls','Calf Raise':'Standing_Calf_Raises','Chest-Supported Row':'Dumbbell_Incline_Row','Supported Machine Shoulder Press':'Machine_Shoulder_(Military)_Press','Face Pull':'Face_Pull','Cable Scaption':'Front_Cable_Raise',
 'Pallof Press (Light)':'Pallof_Press','Side Plank':'Side_Bridge','Cat-Cow':'Cat_Stretch',"Child's Pose":'Childs_Pose','Dead Bug':'Dead_Bug','Bird Dog':'Bird_Dog','Wall Slides':'Shoulder_Stretch','Hip Flexor Stretch':'Kneeling_Hip_Flexor','Knee-to-Chest':'Knee_Across_The_Body','Hamstring Mobility':'Standing_Hamstring_and_Calf_Stretch','Thoracic Rotation':'Side-Lying_Floor_Stretch','Supported 90/90 Hip Switches':'90_90_Hamstring'
 };
 
@@ -195,6 +195,36 @@ function renderUpcoming(){
  $('homeNext').textContent='Next: '+d.name;
  $('homeFocus').textContent=focus||'Strength training';
 }
+function exerciseWeightHistory(name){
+ const matches=[];
+ for(const session of state.sessions||[]){
+  const ended=Date.parse(session.endedAt);
+  if(!Number.isFinite(ended)||!Array.isArray(session.exercises))continue;
+  for(const exercise of session.exercises){
+   if(exercise?.group==='warmup'||exercise?.done===false||exercise?.name!==name)continue;
+   const weight=Number(exercise.weight);
+   if(exercise.weight===''||!Number.isFinite(weight)||weight<0)continue;
+   matches.push({weight,ended});
+  }
+ }
+ if(!matches.length)return null;
+ matches.sort((a,b)=>b.ended-a.ended);
+ return {last:matches[0].weight,max:Math.max(...matches.map(x=>x.weight))};
+}
+function weightHistoryHtml(name){
+ const history=exerciseWeightHistory(name);
+ if(!history)return '';
+ return '<div class="exerciseHistory" data-history-name="'+esc(name)+'"><span>Last <strong>'+esc(history.last)+' lb</strong></span><span>Max <strong>'+esc(history.max)+' lb</strong></span></div>';
+}
+function refreshExerciseHistory(){
+ if(!state.active)return;
+ document.querySelectorAll('#exercises [data-history-name]').forEach(el=>{
+  const history=exerciseWeightHistory(el.dataset.historyName);
+  if(!history){el.hidden=true;return;}
+  el.hidden=false;
+  el.innerHTML='<span>Last <strong>'+esc(history.last)+' lb</strong></span><span>Max <strong>'+esc(history.max)+' lb</strong></span>';
+ });
+}
 function renderExerciseCard(e,i,readOnly=false){
  const warm=e.group==='warmup';
  return `<article class="exercise ${!readOnly&&e.done?'done':''} ${warm?'warmupExercise':''}" data-exercise="${i}">
@@ -202,6 +232,7 @@ function renderExerciseCard(e,i,readOnly=false){
 ${warm?warmupGuidance(e.name):readOnly?`<small class="muted">Alternative: ${esc(e.alternative||"None")}</small>`:`<div class="fields"><button type="button" class="subtle" data-index="${i}" data-action="weightToggle">${e.weight!==''?'⚖ '+esc(e.weight)+' lb · Edit':'＋ Max weight'}</button>
 <button type="button" class="subtle" data-index="${i}" data-action="swap">${e.substituted?'Use original':'Use alternative'}</button></div>
 <div class="weightPanel" data-weight-panel="${i}" hidden><label>Max weight (lb, optional)<input type="number" min="0" step="0.5" inputmode="decimal" placeholder="—" data-index="${i}" data-action="weight" value="${esc(e.weight)}"></label></div>
+${weightHistoryHtml(e.name)}
 <small class="muted">Alternative: ${esc(e.substituted?e.originalName||'Original exercise':e.alternative)}</small>`}
 </article>`;
 }
@@ -236,7 +267,7 @@ function startWorkout(){
 $('workoutSuccess').hidden=true;
 const p=program(),idx=(state.next[p.id]||0)%p.days.length,d=p.days[idx];
 state.active={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),programId:p.id,programVersion:p.version||1,programName:p.name,dayIndex:idx,dayName:d.name,warmup:d.warmup,startedAt:now(),exercises:[...warmupExercises(d).map((e,i)=>exerciseSeed(e,i,'warmup')),...d.ex.map((e,i)=>exerciseSeed(e,i+warmupExercises(d).length,'main'))]};
-save();render();showSection('active');
+save();render();showSection('active');requestWorkoutNotifications();scheduleWorkoutReminder();
 }
 $('exercises').onchange=e=>{
 const el=e.target,i=Number(el.dataset.index),s=state.active;if(!s||!Number.isInteger(i)||!s.exercises[i])return;
@@ -257,8 +288,41 @@ function updateWorkoutElapsed(){
  const pad=n=>String(n).padStart(2,'0');
  el.textContent=hours?hours+':'+pad(minutes)+':'+pad(remaining):pad(minutes)+':'+pad(remaining);
 }
-setInterval(updateWorkoutElapsed,1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateWorkoutElapsed();});
+const WORKOUT_REMINDER_MS=60*60*1000;
+let workoutReminderTimer=null;
+function workoutReminderKey(id){return 'workout_reminder_sent_'+id;}
+function canNotify(){return 'Notification' in window&&Notification.permission==='granted';}
+async function requestWorkoutNotifications(){
+ if(!('Notification' in window)||Notification.permission!=='default')return;
+ try{await Notification.requestPermission();}catch{}
+}
+function sendWorkoutReminder(){
+ const s=state.active;if(!s)return;
+ const start=Date.parse(s.startedAt);
+ if(!Number.isFinite(start)||Date.now()-start<WORKOUT_REMINDER_MS)return;
+ const key=workoutReminderKey(s.id);
+ try{if(localStorage.getItem(key))return;}catch{}
+ const title='Workout still in progress';
+ const body=s.dayName+' has been open for more than 1 hour. Finish it when you’re done.';
+ if(canNotify()){
+  try{
+   if(navigator.serviceWorker?.controller){
+    navigator.serviceWorker.controller.postMessage({type:'WORKOUT_REMINDER',title,body,tag:'workout-reminder-'+s.id});
+   }else new Notification(title,{body,tag:'workout-reminder-'+s.id});
+  }catch{}
+ }
+ try{localStorage.setItem(key,now());}catch{}
+}
+function scheduleWorkoutReminder(){
+ clearTimeout(workoutReminderTimer);workoutReminderTimer=null;
+ const s=state.active;if(!s)return;
+ const start=Date.parse(s.startedAt);if(!Number.isFinite(start))return;
+ const remaining=Math.max(0,WORKOUT_REMINDER_MS-(Date.now()-start));
+ workoutReminderTimer=setTimeout(sendWorkoutReminder,remaining);
+ if(remaining===0)sendWorkoutReminder();
+}
+setInterval(()=>{updateWorkoutElapsed();if(state.active)sendWorkoutReminder();},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateWorkoutElapsed();sendWorkoutReminder();scheduleWorkoutReminder();}});
 function updateProgress(){
  const s=state.active;if(!s)return;
  const completed=s.exercises.filter(e=>e.done).length;
@@ -310,13 +374,13 @@ const s=state.active;if(!s)return;
 const done=s.exercises.filter(e=>e.done).length;
 if(done<s.exercises.length&&!await ask(done===0?'No exercises are checked. Finish this workout anyway?':'Only '+done+' of '+s.exercises.length+' exercises are checked. Finish anyway?','Finish workout?'))return;
 if(state.active!==s)return;
-s.endedAt=now();state.sessions.push(s);state.next[s.programId]=(s.dayIndex+1)%(PROGRAMS.find(p=>p.id===s.programId)?.days.length||s.dayIndex+1);state.active=null;
+s.endedAt=now();state.sessions.push(s);state.next[s.programId]=(s.dayIndex+1)%(PROGRAMS.find(p=>p.id===s.programId)?.days.length||s.dayIndex+1);state.active=null;clearTimeout(workoutReminderTimer);workoutReminderTimer=null;
 save();render();
 $('workoutSuccessText').textContent=s.dayName+' saved · '+done+' of '+s.exercises.length+' activities completed.';
 $('workoutSuccess').hidden=false;
 showSection('home');
 };
-$('discard').onclick=async()=>{if(!state.active||!await ask('Discard this in-progress workout? This cannot be undone.','Discard workout?'))return;state.active=null;save();render();showSection('home');};
+$('discard').onclick=async()=>{if(!state.active||!await ask('Discard this in-progress workout? This cannot be undone.','Discard workout?'))return;state.active=null;clearTimeout(workoutReminderTimer);workoutReminderTimer=null;save();render();showSection('home');};
 $('historyList').onclick=async e=>{
 const deleteButton=e.target.closest('[data-delete-history]');
 if(deleteButton){
@@ -346,7 +410,7 @@ $('export').onclick=()=>{
 const blob=new Blob([JSON.stringify({exportedAt:now(),version:1,...state},null,2)],{type:'application/json'});
 const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='workout-history-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
-window.addEventListener('workout-cloud-merged',()=>{try{const incoming=JSON.parse(localStorage.getItem(KEY));if(incoming&&Array.isArray(incoming.sessions)){state=incoming;if(recalculateAllNextWorkouts())save();if(state.active){renderHistory();if(window.renderWorkoutProgress)window.renderWorkoutProgress(state.sessions);}else{render();}renderProgramGrid();}}catch{}});
+window.addEventListener('workout-cloud-merged',()=>{try{const incoming=JSON.parse(localStorage.getItem(KEY));if(incoming&&Array.isArray(incoming.sessions)){state=incoming;if(recalculateAllNextWorkouts())save();if(state.active){renderHistory();refreshExerciseHistory();sendWorkoutReminder();scheduleWorkoutReminder();if(window.renderWorkoutProgress)window.renderWorkoutProgress(state.sessions);}else{render();}renderProgramGrid();}}catch{}});
 $('navHistory').onclick=()=>showSection('historySection');
 $('homeHistory').onclick=()=>showSection('historySection');
 $('homePrograms').onclick=()=>{renderProgramGrid();showSection('programSection');};
@@ -456,4 +520,6 @@ $('imageLarge').onerror=()=>{$('imageLarge').hidden=true;$('imageMissing').hidde
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
 showSection(state.active?'active':'home');
+scheduleWorkoutReminder();
+sendWorkoutReminder();
 })();
